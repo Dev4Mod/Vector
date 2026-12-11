@@ -85,6 +85,7 @@ object Dex2OatServer {
 
   private fun onSelinuxEvent() {
     synchronized(this) {
+      if (released) return
       if (compatibility == DEX2OAT_CRASHED) {
         SelinuxObserver.stopWatching()
         return
@@ -121,18 +122,36 @@ object Dex2OatServer {
     }
   }
 
+  /** Where ART keeps its compilers: Android 10 vs 11+ path differences. */
+  private val compilerPaths: List<String> =
+      if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+        listOf("dex2oat", "dex2oatd", "dex2oat64", "dex2oatd64").map {
+          "/apex/com.android.runtime/bin/$it"
+        }
+      } else {
+        listOf("dex2oat32", "dex2oatd32", "dex2oat64", "dex2oatd64").map {
+          "/apex/com.android.art/bin/$it"
+        }
+      }
+
+  /** Set once the wrappers were taken down for good, so that no SELinux event mounts them again. */
+  private var released = false
+
   init {
-    // Android 10 vs 11+ path differences
-    if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
-      checkAndAddDex2Oat("/apex/com.android.runtime/bin/dex2oat")
-      checkAndAddDex2Oat("/apex/com.android.runtime/bin/dex2oatd")
-      checkAndAddDex2Oat("/apex/com.android.runtime/bin/dex2oat64")
-      checkAndAddDex2Oat("/apex/com.android.runtime/bin/dex2oatd64")
+    // Our mounts are made in init's namespace and outlive the daemon that made them. One started
+    // later in the same boot would open the wrapper it left behind as the stock compiler, and hand
+    // the wrapper itself out to be executed, endlessly.
+    val stale = wrappedCompilers().orEmpty()
+    if (stale.isEmpty()) {
+      compilerPaths.forEach { checkAndAddDex2Oat(it) }
     } else {
-      checkAndAddDex2Oat("/apex/com.android.art/bin/dex2oat32")
-      checkAndAddDex2Oat("/apex/com.android.art/bin/dex2oatd32")
-      checkAndAddDex2Oat("/apex/com.android.art/bin/dex2oat64")
-      checkAndAddDex2Oat("/apex/com.android.art/bin/dex2oatd64")
+      Log.w(TAG, "An earlier daemon left its wrapper over $stale")
+      unmountWrappers()
+      val left = wrappedCompilers().orEmpty()
+      if (left.isNotEmpty()) Log.e(TAG, "Could not uncover $left")
+      // Our own namespace was copied from init's with those mounts in it, and where /apex is
+      // private taking them down there does not take them down here. Only init's view is clean.
+      (compilerPaths - left.toSet()).forEach { checkAndAddDex2Oat(it, "/proc/1/root") }
     }
 
     openDex2oat(4, "/data/adb/modules/zygisk_vector/bin/liboat_hook32.so")
@@ -153,8 +172,61 @@ object Dex2OatServer {
     }
   }
 
-  private fun checkAndAddDex2Oat(path: String) {
-    val file = File(path)
+  /**
+   * The compiler paths covered by a wrapper of ours in init's namespace, once per mount, or null
+   * if that could not be told.
+   *
+   * Recognised by what the mount is a bind of rather than by inode: after an update, the wrapper
+   * still mounted is the previous build's, a file that no longer exists anywhere else.
+   */
+  private fun wrappedCompilers(): List<String>? =
+      runCatching {
+            File("/proc/1/mountinfo").readLines().mapNotNull { line ->
+              // ID, parent ID, device, root within the filesystem, mount point, ...
+              val fields = line.split(' ')
+              fields.getOrNull(4)?.takeIf {
+                it in compilerPaths && "/zygisk_vector/bin/dex2oat" in fields[3]
+              }
+            }
+          }
+          .onFailure { Log.e(TAG, "Failed to read init's mounts", it) }
+          .getOrNull()
+
+  /** Takes down every wrapper mount, whichever daemon made it. Whether none is left. */
+  private fun unmountWrappers(): Boolean {
+    // One call takes four paths, which is one layer of them all; mounts can be stacked.
+    repeat(4) {
+      val wrapped = wrappedCompilers() ?: return false
+      if (wrapped.isEmpty()) return true
+      doMountNative(
+          false,
+          wrapped.getOrNull(0),
+          wrapped.getOrNull(1),
+          wrapped.getOrNull(2),
+          wrapped.getOrNull(3))
+    }
+    return wrappedCompilers()?.isEmpty() == true
+  }
+
+  /**
+   * Gives ART its own compiler back before this daemon exits for another to take its place.
+   *
+   * Returns false, with the wrappers as they were, if they could not all be taken down.
+   */
+  fun release(): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return true
+    synchronized(this) {
+      released = true
+      if (unmountWrappers()) return true
+      Log.e(TAG, "Could not take the dex2oat wrappers down")
+      if (compatibility == DEX2OAT_OK && notMounted()) doMount(true)
+      released = false
+      return false
+    }
+  }
+
+  private fun checkAndAddDex2Oat(path: String, root: String = "") {
+    val file = File(root + path)
     if (!file.exists()) return
 
     runCatching {
@@ -181,7 +253,7 @@ object Dex2OatServer {
 
             if (index != -1 && dex2oatArray[index] == null) {
               dex2oatArray[index] = path
-              fdArray[index] = Os.open(path, OsConstants.O_RDONLY, 0)
+              fdArray[index] = Os.open(file.path, OsConstants.O_RDONLY, 0)
               Log.i(TAG, "Detected $path -> Assigned Index $index")
             }
           }

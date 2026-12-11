@@ -71,10 +71,11 @@ extern "C" JNIEXPORT void JNICALL Java_org_matrix_vector_daemon_env_Dex2OatServe
             execlp("resetprop", "resetprop", "--delete", "dalvik.vm.dex2oat-flags", nullptr);
         } else {
             LOGI("Disable dex2oat wrapper");
-            if (r32p) umount(r32p);
-            if (d32p) umount(d32p);
-            if (r64p) umount(r64p);
-            if (d64p) umount(d64p);
+            // Detached, since a compilation in progress would otherwise keep the mount in place.
+            if (r32p) umount2(r32p, MNT_DETACH);
+            if (d32p) umount2(d32p, MNT_DETACH);
+            if (r64p) umount2(r64p, MNT_DETACH);
+            if (d64p) umount2(d64p, MNT_DETACH);
             execlp("resetprop", "resetprop", "dalvik.vm.dex2oat-flags", "--inline-max-code-units=0",
                    nullptr);
         }

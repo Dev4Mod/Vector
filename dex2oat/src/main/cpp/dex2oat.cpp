@@ -111,6 +111,16 @@ void write_int(int fd, int val) {
 int main(int argc, char **argv) {
     LOGD("dex2oat wrapper ppid=%d", getppid());
 
+    // We set this for the stock compiler right before executing it. Finding it here means that what
+    // we executed was a wrapper, and doing so again would never end: each pass leaves a memfd
+    // behind that survives execve, until the device is out of memory. Fail this compilation
+    // instead. Inodes would not tell, since we run through the linker and the other wrapper may be
+    // of another build.
+    if (getenv("DEX2OAT_CMD") != nullptr) {
+        LOGE("handed a wrapper as the stock dex2oat; refusing to execute it again");
+        return 1;
+    }
+
     // Prepare Unix domain socket address (Abstract Namespace)
     struct sockaddr_un sock = {};
     sock.sun_family = AF_UNIX;
@@ -133,6 +143,10 @@ int main(int argc, char **argv) {
     int stock_fd = recv_fd(sock_fd);
     read_int(sock_fd);  // Sync
     close(sock_fd);
+    if (stock_fd < 0) {
+        LOGE("failed to receive the stock dex2oat");
+        return 1;
+    }
 
     // 2. Get liboat_hook.so FD
     sock_fd = socket(AF_UNIX, SOCK_STREAM, 0);

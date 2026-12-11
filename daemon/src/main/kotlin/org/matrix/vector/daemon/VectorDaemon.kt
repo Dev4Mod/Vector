@@ -82,6 +82,7 @@ object VectorDaemon {
   @JvmStatic
   fun main(args: Array<String>) {
     if (!FileSystem.tryLock()) kotlin.system.exitProcess(0)
+    ModuleHandover.recordModuleDir()
 
     // `activity` is system_server's own, registered long after the specialization in which the
     // module comes looking for us, so at boot nothing answers it and a binder there means someone
@@ -185,6 +186,9 @@ object VectorDaemon {
                   Log.w(TAG, "System Server died! Clearing caches and re-injecting...")
                   bridgeBinder?.unlinkToDeath(this, 0)
                   bridgeBinder = null
+                  // Before the rendezvous name is claimed again: the next system_server must not
+                  // meet this daemon if the module it is forked with is a different build.
+                  if (ModuleHandover.isSuperseded()) ModuleHandover.handOver()
                   clearSystemCaches()
                   SystemServerService.binderDied() // Cleanup old references
                   // Nothing will look the invented name up again, so stop holding it.
@@ -201,6 +205,8 @@ object VectorDaemon {
                   // restarts, our proxy is already there for the Zygisk module to find.
                   SystemServerService.registerProxyService(proxyServiceName)
                   ManagerService.guard = null // Remove dead guard
+                  // And a soft reboot by the root manager promotes a staged update only now.
+                  ModuleHandover.watchUntilAttached()
                   Handler(Looper.getMainLooper()).post { sendToBridge(binder, true) }
                 }
               }
