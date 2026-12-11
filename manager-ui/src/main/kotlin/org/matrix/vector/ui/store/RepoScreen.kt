@@ -137,9 +137,14 @@ fun RepoScreen(
             // content, so a new first row would not recompose this scope and the effect, which is
             // what has to run before the list is measured again, would not run at all.
             val firstRow = entries.firstOrNull()?.module?.name
+            // Only when it is new. Coming back from a module composes this afresh, with the list
+            // not measured yet and so unable to say it is anywhere but at the top, and asking then
+            // would discard the position it was about to be restored to.
+            val shownFirst = remember { arrayOf(firstRow) }
             SideEffect {
-                if (firstRow != null && !listState.canScrollBackward) {
-                    listState.requestScrollToItem(0)
+                if (firstRow != shownFirst[0]) {
+                    shownFirst[0] = firstRow
+                    if (!listState.canScrollBackward) listState.requestScrollToItem(0)
                 }
             }
 
