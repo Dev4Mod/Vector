@@ -95,6 +95,15 @@ class SettingsRepository(context: Context) : StoreSettings, NetworkSettings {
         MutableStateFlow(prefs.getBoolean("open_links_externally", false))
     val openLinksExternally: StateFlow<Boolean> = _openLinksExternally.asStateFlow()
 
+    /** Off by default: it sends what the Store shows to a translation service. */
+    private val _translateStore = MutableStateFlow(prefs.getBoolean("translate_store", false))
+    override val translateStore: StateFlow<Boolean> = _translateStore.asStateFlow()
+
+    fun setTranslateStore(enabled: Boolean) {
+        prefs.edit().putBoolean("translate_store", enabled).apply()
+        _translateStore.value = enabled
+    }
+
     /**
      * How the scope list is filtered and ordered, remembered across visits.
      *

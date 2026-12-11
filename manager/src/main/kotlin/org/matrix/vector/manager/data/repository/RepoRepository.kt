@@ -1,6 +1,7 @@
 package org.matrix.vector.manager.data.repository
 
 import android.util.Log
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -20,8 +21,19 @@ import org.matrix.vector.ui.store.StoreRepository
  * are re-read whenever its binder arrives, and log lines go through [logI] and [logW], which is
  * what puts them in the Verbose tab and the exported zip.
  */
-class RepoRepository(client: OkHttpClient, daemon: DaemonClient, scope: CoroutineScope) :
-    StoreRepository(client, scope, VectorLog, { daemon.installedVersions() }) {
+class RepoRepository(
+    client: OkHttpClient,
+    daemon: DaemonClient,
+    scope: CoroutineScope,
+    translationsFile: File,
+) :
+    StoreRepository(
+        client,
+        scope,
+        VectorLog,
+        { daemon.installedVersions() },
+        translationsFile,
+    ) {
 
     init {
         scope.launch {

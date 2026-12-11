@@ -104,6 +104,12 @@
     <string name="store_mute_updates">Ignore updates for this module</string>
     <string name="store_mute_updates_summary">It stops counting as out of date, here and on the modules list</string>
     <string name="store_options">Options</string>
+    <string name="store_translate_readme">Translate the README</string>
+    <!-- %1$s is the app's language, named in itself: "Deutsch", not "German" -->
+    <string name="store_translate_readme_summary">Into %1$s, by Google Translate, which is sent its text</string>
+    <string name="store_translate_all">Translate the Store</string>
+    <string name="store_translate_all_summary">Titles, summaries and READMEs, into this app\'s language, by Google Translate, which is sent their text</string>
+    <string name="store_translate_failed">Could not translate the README</string>
 
     <!-- Moved from manager strings.xml: shared Details screen -->
     <string name="back">Back</string>

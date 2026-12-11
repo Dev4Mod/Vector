@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Reorder
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -123,6 +124,7 @@ fun HomeAppearanceSheet(onDismiss: () -> Unit) {
         }
     val windowMonths by settings.activityWindowMonths.collectAsStateWithLifecycle()
     val openExternally by settings.openLinksExternally.collectAsStateWithLifecycle()
+    val translateStore by settings.translateStore.collectAsStateWithLifecycle()
 
     // Every value stays enabled, deliberately. Dropping PartiallyExpanded removes the half-height
     // stop, which is the only thing a drag on a sheet can *do* other than dismiss it, so a sheet
@@ -246,6 +248,14 @@ LocalizedOverlay {
             // and a reader whose network breaks GitHub has no reason to look for it under Store.
             // The section itself is shared with LSPatch, which resolves the same way.
             DohSettingSection(settings, ServiceLocator.dns.status, ServiceLocator.dns::retry)
+
+            ToggleRow(
+                title = stringResource(UiR.string.store_translate_all),
+                icon = Icons.Rounded.Translate,
+                subtitle = stringResource(UiR.string.store_translate_all_summary),
+                checked = translateStore,
+                onCheckedChange = settings::setTranslateStore,
+            )
 
             ToggleRow(
                 title = stringResource(R.string.settings_open_externally),

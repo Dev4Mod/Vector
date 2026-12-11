@@ -105,6 +105,8 @@ fun RepoScreen(
     val sort by viewModel.sort.collectAsState()
     val priorities by viewModel.priorities.collectAsState()
     val channel by viewModel.channel.collectAsState()
+    val translate by settings.translateStore.collectAsState()
+    val translations = dataSource.translations.takeIf { translate }
 
     Scaffold { innerPadding ->
         Column(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
@@ -160,7 +162,11 @@ fun RepoScreen(
                         }
                     } else {
                         items(entries, key = { it.module.name }) { entry ->
-                            StoreRow(entry = entry, onClick = { onModuleClick(entry.module.name) })
+                            StoreRow(
+                                entry = entry,
+                                translations = translations,
+                                onClick = { onModuleClick(entry.module.name) },
+                            )
                             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                         }
                     }
@@ -372,7 +378,11 @@ private fun StoreFilterSheet(
  * line up down the page and can be skimmed without reading a single description.
  */
 @Composable
-private fun StoreRow(entry: StoreEntry, onClick: () -> Unit) {
+private fun StoreRow(
+    entry: StoreEntry,
+    translations: StoreTranslations?,
+    onClick: () -> Unit,
+) {
     val module = entry.module
     val colors = MaterialTheme.colorScheme
 
@@ -383,7 +393,7 @@ private fun StoreRow(entry: StoreEntry, onClick: () -> Unit) {
                 .padding(horizontal = 20.dp, vertical = 12.dp)
     ) {
         Text(
-            text = module.title,
+            text = translations.ofTitle(module.title),
             style = MaterialTheme.typography.titleMedium,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -397,7 +407,7 @@ private fun StoreRow(entry: StoreEntry, onClick: () -> Unit) {
         if (!module.summary.isNullOrBlank()) {
             Spacer(Modifier.height(6.dp))
             Text(
-                text = module.summary.orEmpty(),
+                text = translations.of(module.summary.orEmpty()),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
                 maxLines = 2,

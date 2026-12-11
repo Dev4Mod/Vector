@@ -1,5 +1,6 @@
 package org.matrix.vector.ui.store
 
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -24,6 +25,12 @@ interface StoreDataSource {
     /** The full record for one module (README, all releases); null when unreachable. */
     suspend fun details(packageName: String): OnlineModule?
 
+    /** [html] translated into [language], a BCP-47 tag; null when that could not be had. */
+    suspend fun translate(html: String, language: String): String?
+
+    /** The catalogue's titles and summaries in other languages. */
+    val translations: StoreTranslations
+
     /** Re-read installed versions (e.g. after an install/uninstall). */
     fun refreshInstalled()
 }
@@ -42,8 +49,14 @@ interface StoreSettings {
     /** Store-tracked installs, keyed by package name. */
     val storeInstalls: StateFlow<Map<String, StoreInstall>>
 
+    /** Whether everything the Store shows is translated, rather than what is asked for. */
+    val translateStore: StateFlow<Boolean>
+        get() = NOT_TRANSLATED
+
     fun setUpdateChannel(channel: String)
 
     /** Mute or un-mute the available update for [packageName] (the Details screen's options sheet). */
     fun setUpdatesMuted(packageName: String, muted: Boolean)
 }
+
+private val NOT_TRANSLATED = MutableStateFlow(false)

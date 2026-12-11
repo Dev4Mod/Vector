@@ -1,6 +1,9 @@
 package org.matrix.vector.ui.store
 
 import org.matrix.vector.ui.R as UiR
+import org.matrix.vector.ui.LocalDialogLocalizer
+import org.matrix.vector.ui.locale.currentLocale
+import org.matrix.vector.ui.locale.nativeName
 import org.matrix.vector.ui.ToggleRow
 import org.matrix.vector.ui.ScrollingLabel
 import org.matrix.vector.ui.SheetHeading
@@ -49,6 +52,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material.icons.rounded.TrackChanges
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -68,11 +72,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -139,6 +145,27 @@ fun RepoDetailsScreen(
     val installedIsLegacy by viewModel.installedIsLegacy.collectAsState()
     val install by viewModel.installState.collectAsState()
 
+    val locale = currentLocale()
+    val language = locale.toLanguageTag()
+    val readme = state.module?.readmeHTML?.takeIf { it.isNotBlank() }
+    val asked by viewModel.translation.collectAsState()
+
+    val translateStore by settings.translateStore.collectAsState()
+    // What the reader chose for this page, over what they chose for all of them.
+    var translateThis by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val translating = translateThis ?: translateStore
+    val translation =
+        asked?.takeIf { translating && it.source == readme && it.language == language }
+    LaunchedEffect(translating, readme, language) {
+        if (translating && readme != null && translation == null) {
+            viewModel.translateReadme(readme, language)
+        }
+    }
+    val translations = dataSource.translations.takeIf { translateStore }
+
+    val scope = rememberCoroutineScope()
+    val pagerState = rememberPagerState(pageCount = { TABS.size })
+
     var choosing by remember { mutableStateOf<Release?>(null) }
     var optionsOpen by remember { mutableStateOf(false) }
     // The release travels with the asset: what is installed is recorded against the release it came
@@ -151,7 +178,7 @@ fun RepoDetailsScreen(
                 title = {
                     Column {
                         Text(
-                            text = state.module?.title ?: packageName,
+                            text = translations.ofTitle(state.module?.title ?: packageName),
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -223,14 +250,6 @@ fun RepoDetailsScreen(
                 return@Column
             }
 
-            val tabs =
-                listOf(
-                    UiR.string.store_tab_readme,
-                    UiR.string.store_tab_releases,
-                    UiR.string.store_tab_information,
-                )
-            val pagerState = rememberPagerState(pageCount = { tabs.size })
-            val scope = rememberCoroutineScope()
             // Hoisted so the pager can ask whether the reader is in the middle of a scroll. Kept
             // here rather than inside each tab also means a tab returned to is where it was left.
             val releasesScroll = rememberLazyListState()
@@ -263,7 +282,7 @@ fun RepoDetailsScreen(
             }
 
             PrimaryTabRow(selectedTabIndex = pagerState.currentPage) {
-                tabs.forEachIndexed { index, label ->
+                TABS.forEachIndexed { index, label ->
                     Tab(
                         selected = pagerState.currentPage == index,
                         onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
@@ -288,7 +307,11 @@ fun RepoDetailsScreen(
                 when (page) {
                     0 ->
                         ReadmeTab(
-                            module = module,
+                            readme = readme,
+                            translation = translation?.step,
+                            onTranslate = {
+                                readme?.let { viewModel.translateReadme(it, language) }
+                            },
                             fetch = state.fetch,
                             onRetry = viewModel::fetchDetails,
                             onOpenUrl = onOpenUrl,
@@ -310,6 +333,7 @@ fun RepoDetailsScreen(
                     else ->
                         InformationTab(
                             module = module,
+                            translations = translations,
                             listState = informationScroll,
                             installedScope = installedScope,
                             installedIsLegacy = installedIsLegacy,
@@ -324,15 +348,35 @@ fun RepoDetailsScreen(
         val muted by viewModel.updatesMuted.collectAsState()
         val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
         ModalBottomSheet(onDismissRequest = { optionsOpen = false }, sheetState = sheetState) {
-            Column(Modifier.padding(bottom = 24.dp)) {
-                SheetHeading(stringResource(UiR.string.store_options), Icons.Rounded.Tune)
-                ToggleRow(
-                    title = stringResource(UiR.string.store_mute_updates),
-                    icon = Icons.Rounded.NotificationsOff,
-                    checked = muted,
-                    onCheckedChange = viewModel::setUpdatesMuted,
-                    subtitle = stringResource(UiR.string.store_mute_updates_summary),
-                )
+            LocalDialogLocalizer.current {
+                Column(Modifier.padding(bottom = 24.dp)) {
+                    SheetHeading(stringResource(UiR.string.store_options), Icons.Rounded.Tune)
+                    if (readme != null) {
+                        ToggleRow(
+                            title = stringResource(UiR.string.store_translate_readme),
+                            icon = Icons.Rounded.Translate,
+                            checked = translating,
+                            onCheckedChange = { translate ->
+                                translateThis = translate
+                                // What it changes is behind the sheet, and may be a tab away.
+                                optionsOpen = false
+                                scope.launch { pagerState.animateScrollToPage(0) }
+                            },
+                            subtitle =
+                                stringResource(
+                                    UiR.string.store_translate_readme_summary,
+                                    locale.nativeName(),
+                                ),
+                        )
+                    }
+                    ToggleRow(
+                        title = stringResource(UiR.string.store_mute_updates),
+                        icon = Icons.Rounded.NotificationsOff,
+                        checked = muted,
+                        onCheckedChange = viewModel::setUpdatesMuted,
+                        subtitle = stringResource(UiR.string.store_mute_updates_summary),
+                    )
+                }
             }
         }
     }
@@ -487,25 +531,58 @@ private fun InstallBar(
     }
 }
 
+private val TABS =
+    listOf(
+        UiR.string.store_tab_readme,
+        UiR.string.store_tab_releases,
+        UiR.string.store_tab_information,
+    )
+
 @Composable
 private fun ReadmeTab(
-    module: OnlineModule,
+    readme: String?,
+    /** How the translation is going, or null when the reader has not asked for one. */
+    translation: ReadmeTranslation.Step?,
+    onTranslate: () -> Unit,
     fetch: DetailFetch,
     onRetry: () -> Unit,
     onOpenUrl: (String) -> Unit,
     fetchSubresource: ((android.webkit.WebResourceRequest) -> android.webkit.WebResourceResponse?)?,
     contextForWebView: ((android.content.Context, Boolean) -> android.content.Context)?,
 ) {
-    val readme = module.readmeHTML
     when {
-        !readme.isNullOrBlank() ->
-            StoreHtmlPane(
-                html = readme,
-                modifier = Modifier.fillMaxSize(),
-                onOpenUrl = onOpenUrl,
-                fetchSubresource = fetchSubresource,
-                contextForWebView = contextForWebView,
-            )
+        readme != null ->
+            Column(modifier = Modifier.fillMaxSize()) {
+                when (translation) {
+                    ReadmeTranslation.Step.Working ->
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    ReadmeTranslation.Step.Failed ->
+                        Row(
+                            modifier =
+                                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(UiR.string.store_translate_failed),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = onTranslate) {
+                                Text(stringResource(UiR.string.retry))
+                            }
+                        }
+                    is ReadmeTranslation.Step.Done,
+                    null -> Unit
+                }
+                StoreHtmlPane(
+                    html = (translation as? ReadmeTranslation.Step.Done)?.html ?: readme,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    onOpenUrl = onOpenUrl,
+                    fetchSubresource = fetchSubresource,
+                    contextForWebView = contextForWebView,
+                )
+            }
         // A spinner while the request is in flight, rather than "no readme" — which would be a
         // statement about the module when it is really a statement about the network.
         fetch == DetailFetch.Loading ->
@@ -772,6 +849,7 @@ private fun ReleaseBadge(text: String, container: Color, content: Color) {
 @Composable
 private fun InformationTab(
     module: OnlineModule,
+    translations: StoreTranslations?,
     listState: LazyListState,
     /** What the copy on this device declares, when the catalogue declares nothing. */
     installedScope: List<String>,
@@ -787,7 +865,7 @@ private fun InformationTab(
                 InfoRow(
                     icon = Icons.Rounded.Code,
                     label = stringResource(UiR.string.store_info_summary),
-                    value = module.summary.orEmpty(),
+                    value = translations.of(module.summary.orEmpty()),
                 )
             }
         }

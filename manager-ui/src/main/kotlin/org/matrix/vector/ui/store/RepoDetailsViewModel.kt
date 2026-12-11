@@ -3,6 +3,7 @@ package org.matrix.vector.ui.store
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -157,6 +158,30 @@ class RepoDetailsViewModel(
             _detail.value = fetched ?: _detail.value
             _fetch.value = if (fetched != null) DetailFetch.Loaded else DetailFetch.Unavailable
         }
+    }
+
+    private val _translation = MutableStateFlow<ReadmeTranslation?>(null)
+
+    /** The README in another language, once the reader has asked for one; null until then. */
+    val translation: StateFlow<ReadmeTranslation?> = _translation.asStateFlow()
+
+    private var translating: Job? = null
+
+    /** Only ever called for a reader who asked: it sends the page's text to a third party. */
+    fun translateReadme(html: String, language: String) {
+        translating?.cancel()
+        val asked = ReadmeTranslation(html, language)
+        _translation.value = asked
+        translating =
+            viewModelScope.launch {
+                val translated = dataSource.translate(html, language)
+                _translation.value =
+                    asked.copy(
+                        step =
+                            translated?.let { ReadmeTranslation.Step.Done(it) }
+                                ?: ReadmeTranslation.Step.Failed
+                    )
+            }
     }
 
     /**

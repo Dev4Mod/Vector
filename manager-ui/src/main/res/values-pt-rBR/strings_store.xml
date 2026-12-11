@@ -84,6 +84,11 @@
     <string name="store_mute_updates">Ignorar atualizações deste módulo</string>
     <string name="store_mute_updates_summary">Ele deixa de contar como desatualizado, aqui e na lista de módulos</string>
     <string name="store_options">Opções</string>
+    <string name="store_translate_readme">Traduzir o README</string>
+    <string name="store_translate_readme_summary">Para %1$s, pelo Google Tradutor, que recebe o texto</string>
+    <string name="store_translate_all">Traduzir o Catálogo</string>
+    <string name="store_translate_all_summary">Títulos, resumos e READMEs, para o idioma deste app, pelo Google Tradutor, que recebe os textos</string>
+    <string name="store_translate_failed">Não foi possível traduzir o README</string>
 
     <!-- Moved from manager strings.xml: shared Details screen -->
     <string name="back">Voltar</string>

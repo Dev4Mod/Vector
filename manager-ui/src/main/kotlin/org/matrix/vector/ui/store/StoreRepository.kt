@@ -1,9 +1,12 @@
 package org.matrix.vector.ui.store
 
 import android.util.Log
+import android.util.LruCache
+import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,9 +55,21 @@ open class StoreRepository(
     private val log: StoreLog,
     /** What each installed package is at, or null when the device could not be asked. */
     private val readInstalledVersions: suspend () -> Map<String, RepoVersion>?,
+    /** Where the catalogue's translations are kept between launches, or null not to keep them. */
+    translationsFile: File? = null,
 ) : StoreDataSource {
 
     private val api = StoreApi(client, log)
+
+    private val translator = GoogleTranslate(client, log)
+
+    override val translations =
+        StoreTranslations(scope, translationsFile, log) { texts, language ->
+            translator.translate(texts, language, html = false)
+        }
+
+    /** The last few pages translated, so that going back to one does not send it again. */
+    private val translatedPages = LruCache<Pair<String, String>, String>(TRANSLATED_PAGES)
 
     private val _catalog = MutableStateFlow(StoreCatalog())
     override val catalog: StateFlow<StoreCatalog> = _catalog.asStateFlow()
@@ -159,6 +174,17 @@ open class StoreRepository(
                 ?: api.details(packageName, CacheControl.FORCE_CACHE)
         }
 
+    override suspend fun translate(html: String, language: String): String? =
+        withContext(Dispatchers.IO) {
+            translatedPages[html to language]
+                ?: HtmlTranslator { texts ->
+                        ensureActive()
+                        translator.translate(texts, language, html = true)
+                    }
+                    .translate(html)
+                    ?.also { translatedPages.put(html to language, it) }
+        }
+
     /**
      * Gives every installed module its releases, where the catalogue came without them.
      *
@@ -249,5 +275,7 @@ open class StoreRepository(
          * one.
          */
         const val DETAIL_MAX_AGE_MINUTES = 60
+
+        const val TRANSLATED_PAGES = 16
     }
 }
